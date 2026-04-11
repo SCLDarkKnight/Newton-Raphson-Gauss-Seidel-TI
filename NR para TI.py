@@ -1,8 +1,7 @@
 # Hecho con amor por
 # Bernhardt Gotschlich (bernhardt.gotschlich@usach.cl)
 # Tu deber es pasarle este código a todas
-# las personas a las que les sirva para
-# pasar el curso de ASEP I, sin excepciones.
+# las personas a las que les sirva este código
 # - NR Completo y Desacoplado rápido
 # - Matriz de admitancias, Matrices HMNL y J
 # - P y Q Calculado, delta P y Q

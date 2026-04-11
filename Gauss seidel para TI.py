@@ -1,7 +1,8 @@
 # Hecho con amor por Bernhardt Gotschlich
 # bernhardt.gotschlich@usach.cl 
 # https://www.linkedin.com/in/bernhardt-gotschlich/
-
+# Tu deber es pasarle este código a todas
+# las personas a las que les sirva este código
 # Calcula matriz de impedancia,
 # Voltajes en rectangular y polar,
 # P y Q para actualizar los Voltajes,
