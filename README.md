@@ -1,8 +1,8 @@
 # Cálculo de Flujo de Potencia en TI-Nspire CX CAS
 
-Estos scripts en Python permiten resolver problemas de **flujo de potencia** en sistemas eléctricos usando métodos numéricos adaptados para la **TI-Nspire CX II CAS**. Fueron desarrollados por **Bernhardt Gotschlich** para apoyar el análisis de sistemas eléctricos de potencia en contextos académicos y evaluaciones.
+Estos scripts en Python, creados con amor, permiten resolver problemas de **flujo de potencia** en la calculadora **TI-Nspire CX II CAS**
 
-Los programas son **interactivos**: permiten ingresar datos de barras, líneas o matriz Y, editar la información antes de iterar y visualizar resultados detallados como **voltajes, ángulos, potencias calculadas y pérdidas en las líneas**.
+Los programas son *interactivos* ya que permiten ingresar datos de barras, líneas o matriz Y, editar la información antes de iterar y visualizar resultados detallados como **voltajes, ángulos, potencias calculadas y pérdidas en las líneas**.
 
 ## Archivos incluidos
 
