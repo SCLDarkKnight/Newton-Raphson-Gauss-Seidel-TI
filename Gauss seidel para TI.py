@@ -8,6 +8,7 @@
 # Potencias calculadas y pérdidas en las líneas
 # Reporta resultados en cada iteración
 # y permite editar datos antes de iterar
+# https://github.com/SCLDarkKnight/Newton-Raphson-Gauss-Seidel
 
 from math import cos, sin
 import cmath

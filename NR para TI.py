@@ -10,7 +10,7 @@
 # - Edición previa a iterar
 # - Pérdidas en cada línea y totales
 # https://www.linkedin.com/in/bernhardt-gotschlich/
-# Nuevas versiones en github.com/bernhardt-gotschlich
+# https://github.com/SCLDarkKnight/Newton-Raphson-Gauss-Seidel
 
 
 from math import sin, cos
