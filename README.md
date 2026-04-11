@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Cálculo de Flujo de Potencia en TI-Nspire CX CAS
 
 Estos scripts en Python permiten resolver problemas de **flujo de potencia** en sistemas eléctricos usando métodos numéricos adaptados para la **TI-Nspire CX II CAS**. Fueron desarrollados por **Bernhardt Gotschlich** para apoyar el análisis de sistemas eléctricos de potencia en contextos académicos y evaluaciones.
@@ -89,10 +88,18 @@ Esto permite seguir el proceso iterativo paso a paso y revisar cómo evoluciona 
 - **PQ**: se especifican `P` y `Q`; el programa calcula `V` y `δ`.
 
 
-## Autor
+## Licencia
 
-**Bernhardt Gotschlich**
-=======
-# Newton-Raphson-Gauss-Seidel
-Método de Gauss-Seidel y Newton-Raphson (Completo y Desacoplado rápido) para cálculo de flujo de potencia en calculadoras TI Nspire CX CAS
->>>>>>> 24f5b47c37a33ce183ccafe236bb97b9054efbc5
+Este proyecto está distribuido bajo la licencia **GNU General Public License v3.0 (GPLv3)**.
+
+Esto significa que puedes:
+- usar el software libremente,
+- estudiarlo y modificarlo,
+- redistribuir copias,
+- y distribuir versiones modificadas,
+
+siempre que cualquier redistribución o trabajo derivado mantenga la misma licencia GPLv3.
+
+Para más detalles, revisa el archivo `LICENSE` del repositorio.
+
+---
