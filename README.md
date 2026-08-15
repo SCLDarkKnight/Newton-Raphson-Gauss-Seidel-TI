@@ -1,5 +1,8 @@
 # Flujo de Potencia para TI-Nspire
 
+Si buscas la versión para la calculadora [HP Prime la encontrás acá](https://github.com/SCLDarkKnight/Newton-Raphson-Gauss-Seidel-para-HP-Prime)
+
+
 **`Flujo de Potencia.tns`** — una sola aplicación con interfaz gráfica que
 resuelve flujos de potencia en la calculadora, con cinco métodos:
 
