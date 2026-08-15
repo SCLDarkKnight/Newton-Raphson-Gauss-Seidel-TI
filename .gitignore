@@ -8,9 +8,8 @@
 # luna.exe es un binario de terceros (github.com/ndless-nspire/Luna).
 # No se versiona: herramientas/construir_tns.ps1 lo recompila solo si falta.
 # Si prefieres publicarlo igual, usa:  git add -f herramientas/luna.exe
-/herramientas/luna.exe
-/herramientas/*.o
-/herramientas/Luna/
+/herramientas/*
+
 
 # --- Sobras al abrir el .tns con el software de TI-Nspire ---
 *.tns.bak

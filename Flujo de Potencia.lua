@@ -52,7 +52,8 @@ end
 local function fcpx(re, im)
   if re == 0 then re = 0 end
   if im == 0 then im = 0 end
-  return string.format("%.4f%+.4fj", re, im)
+  local sign = im < 0 and "-" or "+"
+  return string.format("%.4f%s%.4fj", re, sign, math.abs(im))
 end
 
 -- Version compacta para celdas de tabla (sin ceros de relleno)
