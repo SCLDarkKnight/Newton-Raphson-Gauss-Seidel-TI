@@ -680,16 +680,17 @@ def main():
                 for ii in range(n_ang):
                     i = indices_no_slack[ii]
                     delta[i] += x[ii]
+                # N y L van multiplicadas por |V|: la incognita es dV/V
                 for ii in range(n_vol):
                     i = indices_pq[ii]
-                    V[i] += x[n_ang + ii]
+                    V[i] += V[i] * x[n_ang + ii]
 
                 imprimir_matriz("Jacobiano reducido", J)
             else:
                 imprimir_matriz("Jacobiano reducido", [])
 
             print("Residuo ángulos (Δδ):", fmt_list(residuos_ang))
-            print("Residuo voltajes (ΔV):", fmt_list(residuos_volt))
+            print("Residuo voltajes (ΔV/V):", fmt_list(residuos_volt))
 
             print("Método: NR")
 

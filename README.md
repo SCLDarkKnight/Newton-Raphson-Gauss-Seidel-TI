@@ -59,11 +59,11 @@ pantallas menos en Inicio.
 
 | Tecla                     | Acción                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------ |
-| **flechas**         | mover el cursor por la tabla / desplazar los resultados                              |
-| **tab**             | pasar al siguiente elemento (tabla → botones)                                       |
-| **enter**           | editar la celda, activar el botón, cambiar el tipo de barra                         |
+| **flechas**         | mover el cursor por la tabla / desplazar los resultados. Si estás editando, guardan la celda y se mueven |
+| **tab**             | pasar al siguiente elemento (tabla → botones); guarda la celda en edición          |
+| **enter**           | editar / guardar la celda, activar el botón, cambiar el tipo de barra (`Tipo`, `Dato`) |
 | *escribir un número*   | empieza a editar la celda directamente                                               |
-| **esc**             | cancelar la edición, o volver atrás                                                |
+| **esc**             | cancelar la edición (único modo de descartar lo escrito), o volver atrás           |
 | **del**             | sobre una celda, la vacía para escribir de cero; editando, borra el último dígito |
 | **menu**            | menú de la app (Atrás, Inicio, Método, Calcular, Ver matriz Y…)                  |
 | **7** / **3** | página arriba / abajo en los resultados                                             |
@@ -72,7 +72,18 @@ pantallas menos en Inicio.
 También responde al **touchpad**: toca botones, celdas y el botón ◀.
 
 Para escribir un número negativo usa la tecla de negación **(−)**; también se
-acepta el guion normal del teclado.
+acepta el guion normal del teclado. Para notación científica usa la tecla
+**EE** (o la letra `e`): `2EE-3` = `0.002`.
+
+**Lo que escribes en una celda se guarda solo** al salir de ella por cualquier
+camino: enter, tab, flechas, tocar otra celda o un botón (por ejemplo
+**Calcular**), el botón ◀ o el menú. Solo **esc** descarta lo escrito. Si el
+texto no es un número válido (por ejemplo `-` o `1.2.3`), la celda sigue
+abierta y el pie de pantalla lo avisa en rojo; si igual sales de ella tocando
+otra cosa, se conserva el valor anterior.
+
+Al editar una celda se muestra el valor con **precisión completa** (no los 4
+decimales de la tabla), así que entrar y salir con enter no lo redondea.
 
 ---
 
@@ -88,8 +99,9 @@ Inicio ──► Sistema ──► Barras ──► Líneas  ó  Matriz Y ──
 4. **Líneas** o **Matriz Y** — la topología de la red.
 5. **Calcular** — salta a Resultados.
 
-Puedes ir y volver por las pantallas con ◀ o con el menú sin perder nada: los
-datos quedan guardados mientras la app esté abierta. Cambiar de método **no
+Puedes ir y volver por las pantallas con ◀ o con el menú sin perder nada. Los
+datos también se guardan **dentro del documento**: si guardas el `.tns`
+(**ctrl + S** o al cerrarlo), la próxima vez que lo abras estarán ahí. Cambiar de método **no
 borra** los datos, así que puedes resolver el mismo sistema con los cinco
 métodos y comparar.
 
@@ -115,7 +127,7 @@ Pantalla **Barras**. Una fila por barra, siete columnas:
 | Columna    | Qué es                                                                   |
 | ---------- | ------------------------------------------------------------------------- |
 | `#`      | número de barra (no editable)                                            |
-| `Tipo`   | `SL` (slack), `PV` o `PQ` — con **enter** o ◀ ▶ va rotando |
+| `Tipo`   | `SL` (slack), `PV` o `PQ` — con **enter** (o tocándola) va rotando. Las flechas solo mueven el cursor |
 | `P`      | potencia activa**programada** (pu)                                  |
 | `Q`      | potencia reactiva**programada** (pu)                                |
 | `\|V\|esp` | voltaje al que está regulada la barra (pu) — solo SL y PV               |
@@ -282,7 +294,8 @@ voltajes y pérdidas, cada iteración reporta:
 - `Potencias y desbalances` — `Pcalc`, `Qcalc`, `dP`, `dQ`
 - `H reducida`, `N reducida`, `M reducida`, `L reducida`
 - `Jacobiano reducido` — el sistema completo que se resuelve
-- `Residuos` — `d-ang` y `d-V`, las correcciones aplicadas
+- `Residuos` — `d-ang` y `d-V/V`, las correcciones aplicadas (`N` y `L` están
+  multiplicadas por `|V|`, así que la incógnita es `ΔV/V` y `V ← V·(1 + d-V/V)`)
 
 > En `dP` y `dQ` verás valores grandes en la fila de la slack y en `dQ` de las
 > PV. Es normal: ahí no hay incógnita, y esos desbalances no forman parte del
@@ -423,7 +436,7 @@ Propios de la familia Newton:
 | `Potencias y desbalances` | `Pcalc`, `Qcalc`, `dP`, `dQ`                                            |
 | `H N M L reducidas`       | submatrices del Jacobiano, sin la slack (y sin las PV donde corresponde)        |
 | `Jacobiano reducido`      | solo en NR completo: el sistema que se resuelve                                 |
-| `Residuos`                | `d-ang` y `d-V` (o `d-V/V` en el Desacoplado): las correcciones aplicadas |
+| `Residuos`                | `d-ang` y `d-V/V` (o `d-V` en el Desacoplado rápido): las correcciones aplicadas |
 
 Propios del flujo DC:
 
@@ -440,7 +453,14 @@ Propios del flujo DC:
 
 | Mensaje                                            | Qué significa                                                            |
 | -------------------------------------------------- | ------------------------------------------------------------------------- |
-| `No se definio barra slack`                      | ninguna barra es`SL`. Ve a **Barras** y marca una                 |
+| `No hay barra slack`                              | ninguna barra es `SL`. Ve a **Barras** y marca una (no se calcula) |
+| `Hay mas de una barra slack`                     | deja solo una barra como `SL` (no se calcula)                       |
+| `No hay lineas`                                  | modo Líneas sin ninguna línea (no se calcula)                       |
+| `Aviso: Linea k (a-a): mismos extremos`          | la línea une una barra consigo misma y se ignora                    |
+| `Aviso: Linea k: Z = 0`                          | R y X en cero: no se puede invertir y se ignora                     |
+| `Aviso: Barra i: \|V\|esp <= 0`                    | SL o PV sin voltaje especificado; se usa V0 o 1 pu                  |
+| `No es un numero valido` (pie, en rojo)          | lo escrito en la celda no es un número; corrígelo o pulsa **esc**    |
+| `Valor no numerico descartado` (pie, en rojo)    | saliste de una celda con texto inválido; quedó el valor anterior    |
 | `Aviso: Y[i,i] casi nulo`                        | esa barra quedó aislada o sin conexión útil; revisa las líneas        |
 | `No disponibles: se ingreso la matriz Y directa` | las pérdidas por línea necesitan datos de línea                        |
 | `Sin lineas para reportar perdidas`              | estás en modo Líneas pero no agregaste ninguna                          |
@@ -481,6 +501,15 @@ powershell -ExecutionPolicy Bypass -File herramientas\construir_tns.ps1
 El script usa [Luna](https://github.com/ndless-nspire/Luna), el conversor
 `.lua → .tns` de código abierto; si no encuentra `luna.exe` lo compila solo
 (necesita `git` y `gcc` con zlib).
+
+Antes de regenerar, puedes correr las pruebas en el PC (necesita Lua 5.1).
+Simulan la calculadora y revisan la edición de celdas, el guardado en el
+documento, la validación de datos y los resultados numéricos de un sistema de
+5 barras contra una solución de referencia:
+
+```
+lua5.1 herramientas/pruebas/pruebas.lua
+```
 
 ---
 

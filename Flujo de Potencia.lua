@@ -67,6 +67,15 @@ local function fshort(x)
   return s
 end
 
+-- Texto inicial al editar una celda: precision completa. Si se usara el
+-- formato corto (4 decimales), entrar y salir de una celda con enter
+-- redondearia el valor guardado sin que el usuario lo note.
+local function fedit(x)
+  if x == nil then return "" end
+  if x == 0 then return "0" end
+  return string.format("%.10g", x)
+end
+
 local function pad(s, w)
   local n = w - string.len(s)
   if n <= 0 then return s end
@@ -95,6 +104,13 @@ local S = {
   lineas  = {},         -- {a,b,tipo("Z"/"Y"),p1,p2,bs}
   ycells  = {},         -- {i,j,G,B}  (triangulo superior)
 }
+
+local function buscarSlack()
+  for i = 1, S.n do
+    if S.barras[i] and S.barras[i].tipo == "sl" then return i end
+  end
+  return nil
+end
 
 local function nuevaBarra()
   return { tipo = "pq", P = 0, Q = 0, Vesp = 1.0, V0 = 1.0, d0 = 0 }
@@ -298,17 +314,29 @@ local function construirY()
 end
 
 -- P y Q calculadas a partir de |V| y angulos
+-- Se aprovecha cos(-a) = cos(a) y sin(-a) = -sin(a): cada par (i,j) se
+-- evalua una sola vez y se acumula en ambas barras.
 local function calcularPQ(n, Vmag, delta, Yr, Yi)
   local P, Q = {}, {}
   for i = 1, n do
-    local p, q = 0, 0
-    for j = 1, n do
-      local ang = delta[i] - delta[j]
-      local ca, sa = cos(ang), sin(ang)
-      p = p + Vmag[i] * Vmag[j] * (Yr[i][j] * ca + Yi[i][j] * sa)
-      q = q + Vmag[i] * Vmag[j] * (Yr[i][j] * sa - Yi[i][j] * ca)
+    local v2 = Vmag[i] * Vmag[i]
+    P[i] = v2 * Yr[i][i]
+    Q[i] = -v2 * Yi[i][i]
+  end
+  for i = 1, n - 1 do
+    local Yri, Yii, Vi, di = Yr[i], Yi[i], Vmag[i], delta[i]
+    for j = i + 1, n do
+      local gij, bij, gji, bji = Yri[j], Yii[j], Yr[j][i], Yi[j][i]
+      if gij ~= 0 or bij ~= 0 or gji ~= 0 or bji ~= 0 then
+        local ang = di - delta[j]
+        local vv = Vi * Vmag[j]
+        local ca, sa = vv * cos(ang), vv * sin(ang)
+        P[i] = P[i] + gij * ca + bij * sa
+        Q[i] = Q[i] + gij * sa - bij * ca
+        P[j] = P[j] + gji * ca - bji * sa
+        Q[j] = Q[j] - gji * sa - bji * ca
+      end
     end
-    P[i] = p; Q[i] = q
   end
   return P, Q
 end
@@ -461,10 +489,7 @@ end
 local function correrGaussSeidel(Yr, Yi, lineas)
   local n = S.n
 
-  local slack = nil
-  for i = 1, n do
-    if S.barras[i].tipo == "sl" then slack = i break end
-  end
+  local slack = buscarSlack()
   if not slack then
     Out:err("No se definio barra slack. No se puede iterar.")
     return
@@ -512,12 +537,10 @@ local function correrGaussSeidel(Yr, Yi, lineas)
             local nr, ni = cdiv(ar - sr, ai - si, Yiir, Yiii)
             Vr[i], Vi[i] = nr, ni
           else
-            -- PV: primero Q con el estado actual, luego actualizar y forzar |V|
-            local ir, ii = 0, 0
-            for j = 1, n do
-              local pr, pi = cmul(Yr[i][j], Yi[i][j], Vr[j], Vi[j])
-              ir = ir + pr; ii = ii + pi
-            end
+            -- PV: primero Q con el estado actual, luego actualizar y forzar |V|.
+            -- La corriente inyectada es la suma ya hecha (j ~= i) mas Yii.Vi
+            local pr, pi = cmul(Yiir, Yiii, Vr[i], Vi[i])
+            local ir, ii = sr + pr, si + pi
             local _, Sii = cmul(Vr[i], Vi[i], ir, -ii)
             local Qc = Sii
             dP[i] = B.P; dQ[i] = Qc
@@ -745,9 +768,12 @@ local function correrNewton(Yr, Yi, lineas, metodo)
           resAng[a] = x[a]
           delta[noSlack[a]] = delta[noSlack[a]] + x[a]
         end
+        -- N y L estan multiplicadas por |V| (N = V.dP/dV, L = V.dQ/dV), asi
+        -- que la incognita es dV/V y el voltaje se actualiza V <- V(1 + x)
         for a = 1, nVol do
+          local i = idxPQ[a]
           resVol[a] = x[nAng + a]
-          V[idxPQ[a]] = V[idxPQ[a]] + x[nAng + a]
+          V[i] = V[i] + V[i] * x[nAng + a]
         end
 
         imprimirMatriz("Jacobiano reducido", J)
@@ -761,7 +787,7 @@ local function correrNewton(Yr, Yi, lineas, metodo)
     local fA = { { "d-ang", "i" } }
     for a = 1, nAng do fA[#fA + 1] = { fnum(resAng[a] or 0) } end
     Out:fila(gr, fA)
-    local fV = { { (metodo == "de") and "d-V/V" or "d-V", "i" } }
+    local fV = { { (metodo == "dr") and "d-V" or "d-V/V", "i" } }
     for a = 1, nVol do fV[#fV + 1] = { fnum(resVol[a] or 0) } end
     Out:fila(gr, fV)
 
@@ -783,10 +809,7 @@ end
 local function correrDC(Yr, Yi, lineas)
   local n = S.n
 
-  local slack = nil
-  for i = 1, n do
-    if S.barras[i].tipo == "sl" then slack = i break end
-  end
+  local slack = buscarSlack()
   if not slack then
     Out:err("No se definio barra slack. No se puede resolver el flujo DC.")
     return
@@ -906,9 +929,47 @@ local function nombreMetodo()
   return "Newton-Raphson"
 end
 
-local irA  -- declaracion adelantada (definida en la seccion de pantallas)
+local irA                 -- declaracion adelantada (seccion de pantallas)
+local confirmarEdiciones  -- idem: guarda la celda que se este editando
+
+-- Revisa los datos antes de calcular. Devuelve la lista de errores (que
+-- impiden calcular) y la de avisos (se calcula igual, pero conviene saberlo).
+local function validar()
+  local errores, avisos = {}, {}
+  local nsl = 0
+  for i = 1, S.n do
+    local B = S.barras[i]
+    if B.tipo == "sl" then nsl = nsl + 1 end
+    if (B.tipo == "sl" or B.tipo == "pv") and not (B.Vesp > 0) then
+      avisos[#avisos + 1] = string.format("Barra %d: |V|esp <= 0, se usa %s pu.", i, fnum(vEsp(B)))
+    end
+    if B.tipo == "pq" and not (B.V0 > 0) and S.metodo ~= "dc" then
+      avisos[#avisos + 1] = string.format("Barra %d: V0 <= 0 (estimacion inicial dudosa).", i)
+    end
+  end
+  if nsl == 0 then
+    errores[#errores + 1] = "No hay barra slack: marca una barra como SL."
+  elseif nsl > 1 then
+    errores[#errores + 1] = "Hay mas de una barra slack: deja solo una como SL."
+  end
+
+  if S.modo == "lineas" then
+    if #S.lineas == 0 then
+      errores[#errores + 1] = "No hay lineas: agrega al menos una en la pantalla Lineas."
+    end
+    for k, L in ipairs(S.lineas) do
+      if L.a == L.b then
+        avisos[#avisos + 1] = string.format("Linea %d (%d-%d): mismos extremos, se ignora.", k, L.a, L.b)
+      elseif L.tipo == "Z" and L.p1 == 0 and L.p2 == 0 then
+        avisos[#avisos + 1] = string.format("Linea %d (%d-%d): Z = 0, se ignora.", k, L.a, L.b)
+      end
+    end
+  end
+  return errores, avisos
+end
 
 local function calcular()
+  if confirmarEdiciones then confirmarEdiciones() end
   local Yr, Yi, lineas = construirY()
 
   Out:clear(nombreMetodo())
@@ -920,6 +981,16 @@ local function calcular()
     Out:dim(string.format("Barras: %d   Iteraciones: %d   Red: %s",
       S.n, S.iters, S.modo == "lineas" and "lineas" or "matriz Y"))
   end
+  local errores, avisos = validar()
+  for _, a in ipairs(avisos) do Out:err("Aviso: " .. a) end
+  if #errores > 0 then
+    Out:blank()
+    for _, e in ipairs(errores) do Out:err(e) end
+    Out:dim("Corrige los datos y vuelve a calcular.")
+    irA("resultados")
+    return
+  end
+
   Out:blank()
   imprimirY(Yr, Yi, S.n)
 
@@ -942,6 +1013,7 @@ local function calcular()
 end
 
 local function verY()
+  if confirmarEdiciones then confirmarEdiciones() end
   local Yr, Yi = construirY()
   Out:clear("Matriz Y")
   Out:h1("Matriz de admitancia")
@@ -1042,9 +1114,12 @@ function Boton:paint(gc, foco)
   texto(gc, self.label, self.x + (self.w - tw) / 2, self.y + (self.h - th) / 2)
 end
 
-function Boton:hit(x, y)
+-- Prueba de toque comun a todos los widgets rectangulares
+local function dentro(self, x, y)
   return x >= self.x and x <= self.x + self.w and y >= self.y and y <= self.y + self.h
 end
+
+Boton.hit = dentro
 
 function Boton:click() if self.accion then self.accion() end return true end
 
@@ -1100,9 +1175,7 @@ function Selector:paint(gc, foco)
   texto(gc, ">", bx + bw - 9, self.y + 3)
 end
 
-function Selector:hit(x, y)
-  return x >= self.x and x <= self.x + self.w and y >= self.y and y <= self.y + self.h
-end
+Selector.hit = dentro
 
 function Selector:click() return self:mover(1) end
 
@@ -1148,9 +1221,7 @@ function Contador:paint(gc, foco)
   texto(gc, "+", bx + bw - 9, self.y + 3)
 end
 
-function Contador:hit(x, y)
-  return x >= self.x and x <= self.x + self.w and y >= self.y and y <= self.y + self.h
-end
+Contador.hit = dentro
 
 function Contador:click(x)
   return self:mover(1)
@@ -1162,6 +1233,19 @@ function Contador:key(ev)
   return false
 end
 
+
+-- Aviso breve en el pie de pantalla (se borra con la siguiente tecla)
+local aviso = nil
+local function avisar(t) aviso = t end
+
+-- Traduce las teclas especiales del Nspire a caracteres ASCII:
+--   (-)  -> U+2212 "−"      EE -> U+1D07 "ᴇ"
+local function normalizarTecla(ch)
+  ch = ch or ""
+  if ch == "\226\136\146" then return "-" end
+  if ch == "\225\180\135" or ch == "E" then return "e" end
+  return ch
+end
 
 -- ---- Tabla editable ----
 -- cols: { {t=titulo, w=ancho, key=campo, kind="num"|"int"|"enum",
@@ -1219,29 +1303,56 @@ function Tabla:comenzarEdicion(inicial)
   if not self:activa(fila, self.c) then return false end
   if c.kind == "enum" or c.kind == "ro" then return false end
   self.editando = true
-  self.buf = inicial or self:textoCelda(fila, self.c)
+  self.buf = inicial or fedit(fila[c.key])
   return true
 end
 
+local MAX_BUF = 16   -- largo maximo de lo que se escribe en una celda
+
+-- Guarda en el dato lo que se escribio en la celda.
+-- Devuelve "ok" (guardado o nada que guardar), "vacio" (se borro todo:
+-- se conserva el valor anterior) o "invalido" (el texto no es un numero:
+-- la celda SIGUE en edicion para que se pueda corregir).
 function Tabla:commit()
-  if not self.editando then return end
+  if not self.editando then return "ok" end
   local filas = self:filas()
   local fila = filas[self.r]
   local c = self.cols[self.c]
-  if fila then
-    local v = tonumber(self.buf)
-    if v then
-      if c.kind == "int" then
-        v = floor(v + 0.5)
-        if c.lo then v = math.max(c.lo, v) end
-        if c.hi then v = math.min(c.hi, v) end
-      end
-      fila[c.key] = v
-      if c.alCambiar then c.alCambiar(fila) end
+  if fila and c then
+    local txt = self.buf
+    if txt == "" then
+      self:cancelar()
+      return "vacio"
     end
+    local v = tonumber(txt)
+    -- tonumber acepta "inf", "nan" y hexadecimales: no son datos validos
+    if v == nil or v ~= v or v == math.huge or v == -math.huge
+       or string.find(txt, "[xX]") then
+      return "invalido"
+    end
+    if c.kind == "int" then
+      v = floor(v + 0.5)
+      if c.lo then v = math.max(c.lo, v) end
+      if c.hi then v = math.min(c.hi, v) end
+    end
+    fila[c.key] = v
+    if c.alCambiar then c.alCambiar(fila) end
   end
   self.editando = false
   self.buf = ""
+  return "ok"
+end
+
+-- Guarda la edicion en curso al salir de la celda por cualquier camino
+-- (tocar otro widget, cambiar de pantalla, menu, Calcular...). Si el texto
+-- no es un numero se descarta y se avisa: nunca se queda a medias.
+function Tabla:confirmar()
+  if not self.editando then return true end
+  if self:commit() == "invalido" then
+    self:cancelar()
+    return false
+  end
+  return true
 end
 
 function Tabla:cancelar()
@@ -1343,9 +1454,7 @@ function Tabla:paint(gc, foco)
   borde(gc, foco and T.acento or T.linea, self.x, self.y, self.w, self.h)
 end
 
-function Tabla:hit(x, y)
-  return x >= self.x and x <= self.x + self.w and y >= self.y and y <= self.y + self.h
-end
+Tabla.hit = dentro
 
 function Tabla:click(x, y)
   if y < self.y + HDR_H then return true end
@@ -1358,7 +1467,9 @@ function Tabla:click(x, y)
     if x >= cx and x < cx + c.w then ci = i break end
     cx = cx + c.w
   end
-  if self.editando then self:commit() end
+  if self.editando and not self:confirmar() then
+    avisar("Valor no numerico descartado.")
+  end
   self.r, self.c = ri, ci
   local c = self.cols[ci]
   if c.kind == "enum" then self:ciclarEnum(1) end
@@ -1371,31 +1482,33 @@ function Tabla:key(ev, arg)
 
   if self.editando then
     if ev == "char" then
-      local ch = arg
-      -- el signo de negacion del Nspire es U+2212, no el guion ASCII
-      if ch == "\226\136\146" then ch = "-" end
-      if string.match(ch, "^[%d%.%-eE]$") then
+      local ch = normalizarTecla(arg)
+      if string.match(ch, "^[%d%.%-%+e]$") and string.len(self.buf) < MAX_BUF then
         self.buf = self.buf .. ch
-        return true
       end
       return true
     elseif ev == "backspace" then
       self.buf = string.sub(self.buf, 1, string.len(self.buf) - 1)
       return true
-    elseif ev == "enter" then
-      self:commit()
-      if self.r < nf then self.r = self.r + 1 end
-      return true
     elseif ev == "escape" then
       self:cancelar()
       return true
-    elseif ev == "tab" then
-      self:commit()
-      if self.c < #self.cols then self.c = self.c + 1
-      elseif self.r < nf then self.c = 1; self.r = self.r + 1 end
+    elseif ev == "enter" or ev == "tab" or ev == "up" or ev == "down"
+        or ev == "left" or ev == "right" then
+      -- salir de la celda SIEMPRE guarda lo escrito; si no es un numero
+      -- valido la celda sigue abierta para corregirlo
+      if self:commit() == "invalido" then
+        avisar("No es un numero valido: corrigelo o pulsa esc.")
+        return true
+      end
+      if ev == "enter" then
+        if self.r < nf then self.r = self.r + 1 end
+        return true
+      end
+      -- tab y flechas siguen con la navegacion normal de abajo
+    else
       return true
     end
-    return true
   end
 
   if ev == "up" then
@@ -1404,14 +1517,14 @@ function Tabla:key(ev, arg)
   elseif ev == "down" then
     if self.r < nf then self.r = self.r + 1 return true end
     return false
+  -- Las flechas SOLO navegan. Antes, en una columna enum (Tipo, Dato)
+  -- izquierda/derecha cambiaban el valor: recorrer la fila con las flechas
+  -- alteraba el tipo de barra sin querer. El valor se cambia con enter o
+  -- tocando la celda.
   elseif ev == "left" then
-    local c = self.cols[self.c]
-    if c.kind == "enum" then return self:ciclarEnum(-1) end
     if self.c > 1 then self.c = self.c - 1 return true end
     return false
   elseif ev == "right" then
-    local c = self.cols[self.c]
-    if c.kind == "enum" then return self:ciclarEnum(1) end
     if self.c < #self.cols then self.c = self.c + 1 return true end
     return false
   elseif ev == "tab" then
@@ -1426,8 +1539,7 @@ function Tabla:key(ev, arg)
   elseif ev == "backspace" then
     return self:comenzarEdicion("")
   elseif ev == "char" then
-    local ch = arg
-    if ch == "\226\136\146" then ch = "-" end
+    local ch = normalizarTecla(arg)
     if string.match(ch, "^[%d%.%-]$") then
       return self:comenzarEdicion(ch)
     end
@@ -1525,9 +1637,7 @@ function Visor:paint(gc, foco)
   borde(gc, foco and T.acento or T.linea, self.x, self.y, self.w, self.h)
 end
 
-function Visor:hit(x, y)
-  return x >= self.x and x <= self.x + self.w and y >= self.y and y <= self.y + self.h
-end
+Visor.hit = dentro
 
 function Visor:click() return true end
 
@@ -1560,7 +1670,21 @@ local App = { actual = "inicio", pila = {}, pantallas = {} }
 
 local function P(nombre) return App.pantallas[nombre] end
 
+-- Confirma cualquier celda en edicion, en cualquier pantalla. Se llama
+-- antes de todo lo que saca al usuario de la celda, para que lo escrito
+-- quede guardado aunque no se haya pulsado enter.
+confirmarEdiciones = function()
+  for _, p in pairs(App.pantallas) do
+    for _, w in ipairs(p.widgets) do
+      if w.editando and w.confirmar and not w:confirmar() then
+        avisar("Valor no numerico descartado.")
+      end
+    end
+  end
+end
+
 irA = function(nombre, sinPila)
+  confirmarEdiciones()
   if not sinPila and App.actual ~= nombre then
     App.pila[#App.pila + 1] = App.actual
     while #App.pila > 20 do table.remove(App.pila, 1) end
@@ -1575,6 +1699,7 @@ irA = function(nombre, sinPila)
 end
 
 local function volver()
+  confirmarEdiciones()
   if #App.pila > 0 then
     App.actual = table.remove(App.pila)
   else
@@ -1585,17 +1710,22 @@ local function volver()
   refresh()
 end
 
+-- La lista de widgets de cada pantalla no cambia: se calcula una vez
 local function focoWidgets(p)
-  local out = {}
-  for _, w in ipairs(p.widgets) do
-    if w.focusable then out[#out + 1] = w end
+  if not p.fw then
+    local out = {}
+    for _, w in ipairs(p.widgets) do
+      if w.focusable then out[#out + 1] = w end
+    end
+    p.fw = out
   end
-  return out
+  return p.fw
 end
 
 local function moverFoco(p, d)
   local fw = focoWidgets(p)
   if #fw == 0 then return end
+  confirmarEdiciones()
   p.foco = ((p.foco - 1 + d) % #fw) + 1
 end
 
@@ -1657,8 +1787,14 @@ local function dibujarChrome(gc, W, H, titulo, ayuda)
   texto(gc, li, W - lw - 5, H - 12)
 
   gc:clipRect("set", 0, fl(H - 14), fl(math.max(1, W - lw - 10)), 14)
-  col(gc, T.suave)
-  texto(gc, ayuda or "", 5, H - 12)
+  if aviso then
+    fuente(gc, "b", 7)
+    col(gc, T.error)
+    texto(gc, aviso, 5, H - 12)
+  else
+    col(gc, T.suave)
+    texto(gc, ayuda or "", 5, H - 12)
+  end
   gc:clipRect("reset")
 end
 
@@ -2021,6 +2157,7 @@ end
 local function pantalla() return P(App.actual) or P("inicio") end
 
 local function despachar(ev, arg)
+  aviso = nil
   local p = pantalla()
   local w = widgetEnfocado(p)
   if w and w.key and w:key(ev, arg) then refresh() return true end
@@ -2052,6 +2189,7 @@ function on.tabKey()
 end
 
 function on.backtabKey()
+  aviso = nil
   moverFoco(pantalla(), -1)
   refresh()
 end
@@ -2067,6 +2205,7 @@ end
 function on.backspaceKey() despachar("backspace") end
 
 function on.escapeKey()
+  aviso = nil
   local p = pantalla()
   local w = widgetEnfocado(p)
   if w and w.editando then
@@ -2076,11 +2215,11 @@ function on.escapeKey()
 end
 
 function on.mouseDown(x, y)
-  -- el boton "atras" tiene prioridad sobre cualquier widget
+  aviso = nil
+  -- el boton "atras" tiene prioridad sobre cualquier widget; volver()
+  -- guarda lo que se estuviera escribiendo
   if ATRAS.visible and x >= ATRAS.x and x <= ATRAS.x + ATRAS.w
      and y >= ATRAS.y and y <= ATRAS.y + ATRAS.h then
-    local w = widgetEnfocado(pantalla())
-    if w and w.editando then w:cancelar() end
     volver()
     return
   end
@@ -2089,12 +2228,18 @@ function on.mouseDown(x, y)
   local fw = focoWidgets(p)
   for i, w in ipairs(fw) do
     if w.hit and w:hit(x, y) then
+      -- tocar otro widget (p. ej. "Calcular") guarda antes la celda abierta;
+      -- si se toca la misma tabla, Tabla:click se encarga
+      if not w.editando then confirmarEdiciones() end
       p.foco = i
       if w.click then w:click(x, y) end
       refresh()
       return
     end
   end
+  -- toque fuera de todo: tambien cierra la celda guardando
+  confirmarEdiciones()
+  refresh()
 end
 
 toolpalette.register({
@@ -2120,6 +2265,75 @@ toolpalette.register({
     { "Acerca de",                function() irA("acerca") end },
   },
 })
+
+
+----------------------------------------------------------------------
+-- 9. PERSISTENCIA EN EL DOCUMENTO
+----------------------------------------------------------------------
+-- El Nspire llama a on.save al guardar el .tns y a on.restore al abrirlo:
+-- asi los datos ingresados sobreviven a cerrar el documento o apagar la
+-- calculadora (hay que guardar el documento, como cualquier .tns).
+
+local VERSION_DATOS = 1
+
+local function copiarFilas(src, campos)
+  local out = {}
+  for i, f in ipairs(src) do
+    local c = {}
+    for _, k in ipairs(campos) do c[k] = f[k] end
+    out[i] = c
+  end
+  return out
+end
+
+local CAMPOS_BARRA = { "tipo", "P", "Q", "Vesp", "V0", "d0" }
+local CAMPOS_LINEA = { "a", "b", "tipo", "p1", "p2", "bs" }
+local CAMPOS_YCELL = { "i", "j", "G", "B" }
+
+function on.save()
+  confirmarEdiciones()
+  return {
+    version = VERSION_DATOS,
+    n = S.n, modo = S.modo, metodo = S.metodo, iters = S.iters,
+    barras = copiarFilas(S.barras, CAMPOS_BARRA),
+    lineas = copiarFilas(S.lineas, CAMPOS_LINEA),
+    ycells = copiarFilas(S.ycells, CAMPOS_YCELL),
+  }
+end
+
+local function numOr(v, d) return (type(v) == "number" and v == v) and v or d end
+
+function on.restore(st)
+  if type(st) ~= "table" or st.version ~= VERSION_DATOS then return end
+  local ok = pcall(function()
+    local n = clamp(floor(numOr(st.n, 3)), 1, 20)
+    local barras = {}
+    for i, b in ipairs(st.barras or {}) do
+      local t = (b.tipo == "sl" or b.tipo == "pv") and b.tipo or "pq"
+      barras[i] = { tipo = t, P = numOr(b.P, 0), Q = numOr(b.Q, 0),
+                    Vesp = numOr(b.Vesp, 1), V0 = numOr(b.V0, 1), d0 = numOr(b.d0, 0) }
+    end
+    local lineas = {}
+    for i, l in ipairs(st.lineas or {}) do
+      lineas[i] = { a = floor(numOr(l.a, 1)), b = floor(numOr(l.b, 1)),
+                    tipo = (l.tipo == "Y") and "Y" or "Z",
+                    p1 = numOr(l.p1, 0), p2 = numOr(l.p2, 0), bs = numOr(l.bs, 0) }
+    end
+    local ycells = {}
+    for i, c in ipairs(st.ycells or {}) do
+      ycells[i] = { i = floor(numOr(c.i, 1)), j = floor(numOr(c.j, 1)),
+                    G = numOr(c.G, 0), B = numOr(c.B, 0) }
+    end
+    S.n = n
+    S.modo = (st.modo == "matriz") and "matriz" or "lineas"
+    S.metodo = ({ gs = 1, nr = 1, de = 1, dr = 1, dc = 1 })[st.metodo] and st.metodo or "gs"
+    S.iters = clamp(floor(numOr(st.iters, 5)), 1, 50)
+    S.barras, S.lineas, S.ycells = barras, lineas, ycells
+  end)
+  if not ok then cargarEjemplo() end
+  sincronizar()
+  refresh()
+end
 
 sincronizar()
 refresh()
