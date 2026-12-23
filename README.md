@@ -14,7 +14,7 @@ resuelve flujos de potencia en la calculadora, con cinco métodos:
 | **Desacoplado rápido** | iterativo | `B'` y `B''` constantes, residuos, pérdidas                                  |
 | **Flujo DC**            | directo   | matriz`B'`, ángulos, inyecciones y flujos por línea                           |
 
-Hecho con amor por **Bernhardt Gotschlich** ·
+Hecho con amor por **Bernhardt Gotschlich** 
 [linkedin.com/in/bernhardt-gotschlich](https://www.linkedin.com/in/bernhardt-gotschlich/)
 
 ---
